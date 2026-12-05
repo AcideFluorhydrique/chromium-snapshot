@@ -1,9 +1,16 @@
-name: Publish Chromium Android snapshot
+name: Publish Chromium snapshots
 
-# Mirror official Google-built Chromium trunk snapshots (Android_Arm64) to GitHub Releases daily.
-# No custom builds; the APK is mirrored unmodified, using the APK's internal versionName as the tag so Obtainium won't report false updates.
-# 每天把 Google 官方編譯的 Chromium 主幹 snapshot（Android_Arm64）轉發成 GitHub Release。
-# 不自己編譯；APK 原封不動，tag 用 APK 內的版號，Obtainium 才不會一直報假更新。
+# Mirror official Google-built Chromium trunk snapshots to GitHub Releases daily.
+# Android arm64 APK, plus Linux x64, macOS (Intel and Apple Silicon), and Windows (x64 and Arm64).
+# No custom builds. The APK is mirrored unmodified, and the tag is the APK versionName so Obtainium won't report false updates.
+# Desktop zips are the official archives, renamed only (not repacked).
+# The Release stays a draft until all six files are attached, then it is published.
+# A re-run of the same version keeps files already uploaded and fills anything still missing.
+# 每天把 Google 官方編譯的 Chromium 主幹 snapshot 轉發成 GitHub Release。
+# 包含 Android arm64 APK，以及 Linux x64、macOS（Intel 與 Apple Silicon）、Windows（x64 與 Arm64）。
+# 不自己編譯。APK 原封不動，tag 用 APK 內的版號，Obtainium 才不會一直報假更新。
+# 桌面版是官方壓縮檔，只改檔名、不重新打包。六個檔都齊了才從 draft 公開。
+# 同一個版號再跑時會留著已上傳的檔，只補上還沒有的平台。
 
 on:
   schedule:
@@ -20,6 +27,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       PLATFORM: Android_Arm64
       BUCKET: https://www.googleapis.com/download/storage/v1/b/chromium-browser-snapshots/o
+      # Object metadata (md5Hash). The download host above returns 400 without ?alt=media.
+      # 物件 metadata（md5Hash）。上面的下載位址不加 ?alt=media 會回 400。
+      META: https://www.googleapis.com/storage/v1/b/chromium-browser-snapshots/o
       # Public debug signing key built into Chromium source code
       # Chromium 原始碼內建的公開 debug 金鑰
       EXPECTED_CERT: 32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0
@@ -27,16 +37,18 @@ jobs:
       # 只保留最近幾個 Release
       KEEP: 20
     steps:
-      - name: Download latest snapshot
+      - name: Download latest Android snapshot
         run: |
-          rev=$(curl -fsSL "$BUCKET/${PLATFORM}%2FLAST_CHANGE?alt=media")
+          set -euo pipefail
+          rev=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$BUCKET/${PLATFORM}%2FLAST_CHANGE?alt=media" | tr -d '[:space:]')
           [[ "$rev" =~ ^[0-9]+$ ]] || { echo "bad LAST_CHANGE: $rev"; exit 1; }
           echo "REV=$rev" >> "$GITHUB_ENV"
-          curl -fsSL -o chrome-android.zip "$BUCKET/${PLATFORM}%2F${rev}%2Fchrome-android.zip?alt=media"
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o chrome-android.zip "$BUCKET/${PLATFORM}%2F${rev}%2Fchrome-android.zip?alt=media"
           unzip -j chrome-android.zip chrome-android/apks/ChromePublic.apk
 
       - name: Read version and verify signature
         run: |
+          set -eu
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           ver=$("$BT/aapt2" dump badging ChromePublic.apk | sed -n "s/.*versionName='\([^']*\)'.*/\1/p" | head -1)
           [ -n "$ver" ] || { echo "cannot read versionName"; exit 1; }
@@ -47,17 +59,140 @@ jobs:
 
       - name: Publish release
         run: |
+          set -euo pipefail
           tag="v$VER"
-          if gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "$tag already published"; exit 0
+
+          # grep -q in a pipe trips SIGPIPE under pipefail, so load names first.
+          has_asset_suffix() {
+            local suffix="$1" names pattern
+            names=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+            pattern=${suffix//./\\.}
+            grep -E -q -- "-${pattern}$" <<<"$names"
+          }
+
+          refresh_notes() {
+            local names name rev src
+            names=$(gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name')
+            {
+              printf '%s\n\n%s\n\n' \
+                "Official Chromium trunk snapshots built by Google, mirrored unmodified: Android arm64, Linux x64, macOS Intel, macOS Apple Silicon, Windows x64, and Windows Arm64. Published only after all six files are attached. The tag is the Android APK versionName. Each filename carries that file's own version and snapshot revision (platforms are often a few revisions apart). The APK is signed with Chromium's public debug key (SHA-256: $EXPECTED_CERT). Each desktop zip's MD5 is checked against the bucket object, then the zip is uploaded unchanged." \
+                "Google 官方編譯的 Chromium 主幹 snapshot，原封不動轉發：Android arm64、Linux x64、macOS Intel、macOS Apple Silicon、Windows x64、Windows Arm64。六個檔都齊了才公開。tag 是 Android APK 的 versionName。每個檔名帶著該檔自己的版號與 snapshot revision（各平台常常相差幾個 revision）。APK 以 Chromium 公開 debug 金鑰簽名（SHA-256：$EXPECTED_CERT）。桌面版 zip 會先對照 bucket 的 MD5，再原檔上傳。"
+              echo '| File | Source |'
+              echo '| --- | --- |'
+              while read -r name; do
+                [ -n "$name" ] || continue
+                rev=$(printf '%s\n' "$name" | sed -n 's/.*-r\([0-9][0-9]*\)-.*/\1/p')
+                case "$name" in
+                  *-android-arm64.apk) src="Android_Arm64/$rev" ;;
+                  *-linux-x64.zip) src="Linux_x64/$rev" ;;
+                  *-mac-x64.zip) src="Mac/$rev" ;;
+                  *-mac-arm64.zip) src="Mac_Arm/$rev" ;;
+                  *-win-x64.zip) src="Win_x64/$rev" ;;
+                  *-win-arm64.zip) src="Win_Arm64/$rev" ;;
+                  *) src="unknown" ;;
+                esac
+                printf '| `%s` | `chromium-browser-snapshots/%s` |\n' "$name" "$src"
+              done <<<"$(printf '%s\n' "$names" | sort)"
+            } > release-notes.md
+            gh release edit "$tag" -R "$GITHUB_REPOSITORY" --notes-file release-notes.md
+          }
+
+          # chrome/VERSION at the snapshot's commit position. Same string the binaries are built with.
+          chrome_version() {
+            local rev="$1" sha
+            sha=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+              "https://cr-rev.appspot.com/_ah/api/crrev/v1/redirect/${rev}" \
+              | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d.get("repo")=="chromium/src", d; print(d["git_sha"])')
+            [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 \
+              "https://chromium.googlesource.com/chromium/src/+/${sha}/chrome/VERSION?format=TEXT" \
+              | base64 -d \
+              | python3 -c 'import sys; vals=dict(l.strip().split("=",1) for l in sys.stdin if "=" in l); print(".".join(vals[k].strip() for k in ("MAJOR","MINOR","BUILD","PATCH")))'
+          }
+
+          verify_bucket_md5() {
+            local object_path="$1" file="$2" expect got
+            expect=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$META/${object_path}" \
+              | python3 -c 'import json,sys,base64; print(base64.b64decode(json.load(sys.stdin)["md5Hash"]).hex())')
+            got=$(md5sum "$file" | awk '{print $1}')
+            [ "$got" = "$expect" ] || { echo "md5 mismatch for $file (got $got, bucket $expect)"; exit 1; }
+          }
+
+          # Missing release counts as missing assets. Download failures happen before any publish.
+          present() {
+            local suffix="$1"
+            gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1 || return 1
+            has_asset_suffix "$suffix"
+          }
+
+          mkdir -p staged
+          apk="chromium-${VER}-r${REV}-android-arm64.apk"
+          if present "android-arm64.apk"; then
+            echo "Android APK already on $tag"
+          else
+            mv ChromePublic.apk "staged/$apk"
           fi
-          mv ChromePublic.apk "chromium-$VER-r$REV-android-arm64.apk"
-          notes=$(printf '%s\n\n%s' \
-            "Official Chromium trunk snapshot built by Google, mirrored unmodified. Source: chromium-browser-snapshots/$PLATFORM/$REV. Package name: org.chromium.chrome, signed with Chromium's public debug key (SHA-256: $EXPECTED_CERT)." \
-            "Google 官方編譯的 Chromium 主幹 snapshot，原封不動轉發。來源：chromium-browser-snapshots/$PLATFORM/$REV。包名 org.chromium.chrome，Chromium 公開 debug 金鑰簽名（SHA-256：$EXPECTED_CERT）。")
-          gh release create "$tag" "chromium-$VER-r$REV-android-arm64.apk" -R "$GITHUB_REPOSITORY" \
-            --title "Chromium $VER (r$REV)" \
-            --notes "$notes"
+
+          # Official archive name in the bucket, and the suffix used on the GitHub asset.
+          for spec in \
+            "Linux_x64|chrome-linux.zip|linux-x64" \
+            "Mac|chrome-mac.zip|mac-x64" \
+            "Mac_Arm|chrome-mac.zip|mac-arm64" \
+            "Win_x64|chrome-win.zip|win-x64" \
+            "Win_Arm64|chrome-win.zip|win-arm64"
+          do
+            platform=${spec%%|*}
+            rest=${spec#*|}
+            zip=${rest%%|*}
+            label=${rest#*|}
+            if present "${label}.zip"; then
+              echo "$label already on $tag"
+              continue
+            fi
+            rev=$(curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 "$BUCKET/${platform}%2FLAST_CHANGE?alt=media" | tr -d '[:space:]')
+            [[ "$rev" =~ ^[0-9]+$ ]] || { echo "bad LAST_CHANGE for $platform: $rev"; exit 1; }
+            ver=$(chrome_version "$rev")
+            [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "bad version for $platform r$rev: $ver"; exit 1; }
+            out="staged/chromium-${ver}-r${rev}-${label}.zip"
+            object="${platform}%2F${rev}%2F${zip}"
+            echo "downloading $platform r$rev ($ver)"
+            curl -fsSL --retry 5 --retry-all-errors --retry-delay 2 -o "$out" "$BUCKET/${object}?alt=media"
+            verify_bucket_md5 "$object" "$out"
+          done
+
+          shopt -s nullglob
+          staged_files=(staged/*)
+          if [ "${#staged_files[@]}" -gt 0 ]; then
+            if ! gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+              gh release create "$tag" -R "$GITHUB_REPOSITORY" --draft \
+                --title "Chromium $VER" \
+                --notes "Publishing Chromium $VER."
+            fi
+            gh release upload "$tag" "${staged_files[@]}" -R "$GITHUB_REPOSITORY"
+          fi
+
+          for suffix in \
+            android-arm64.apk \
+            linux-x64.zip \
+            mac-x64.zip \
+            mac-arm64.zip \
+            win-x64.zip \
+            win-arm64.zip
+          do
+            present "$suffix" || { echo "missing $suffix; leaving release unpublished"; exit 1; }
+          done
+          refresh_notes
+          release_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq .id)
+          if [ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}" --jq .draft)" = "true" ]; then
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" --input - <<<'{"draft":false}'
+          fi
+          # Drop drafts left by an older version that never collected all six files.
+          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft) | .tag_name' \
+            | while read -r old; do
+                [ -n "$old" ] || continue
+                [ "$old" = "$tag" ] && continue
+                gh release delete "$old" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
+              done
 
       - name: Remove old releases
         run: |

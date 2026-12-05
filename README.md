@@ -1,71 +1,91 @@
 # chromium-snapshot
 
-Every day, this repository republishes Google's official **Chromium trunk snapshot for Android arm64** as a GitHub Release, so it can be tracked by tools such as [Obtainium](https://github.com/ImranR98/Obtainium).
+Every day, this repository republishes Google's official **Chromium trunk snapshots** as one GitHub Release. Each Release carries these six builds:
 
-> This repository does **not** build Chromium. The APK is identical to the one in Google's snapshot bucket and is republished unmodified.
+| Platform | Bucket | Download |
+| --- | --- | --- |
+| Android arm64 | `Android_Arm64` | `chromium-<version>-r<revision>-android-arm64.apk` |
+| Linux x64 | `Linux_x64` | `chromium-<version>-r<revision>-linux-x64.zip` |
+| macOS Intel | `Mac` | `chromium-<version>-r<revision>-mac-x64.zip` |
+| macOS Apple Silicon | `Mac_Arm` | `chromium-<version>-r<revision>-mac-arm64.zip` |
+| Windows x64 | `Win_x64` | `chromium-<version>-r<revision>-win-x64.zip` |
+| Windows Arm64 | `Win_Arm64` | `chromium-<version>-r<revision>-win-arm64.zip` |
+
+> This repository does **not** build Chromium. Every file is an official snapshot artifact. The Android APK is extracted from Google's zip; each desktop zip is renamed and uploaded unchanged.
 
 ## Why this exists
 
-Chromium's official snapshots live in a Google Cloud Storage bucket (`chromium-browser-snapshots`). They are addressed by revision number, come with no version notifications, and can't be tracked directly by app-update tools.
+Official snapshots live in the `chromium-browser-snapshots` bucket. A build is addressed by a revision number, the bucket sends no "new version" notice, and the latest file for each platform sits in its own directory.
 
-This repository does one simple thing:
+This repository checks those six directories once a day and publishes the latest finished snapshot of each as a single GitHub Release.
 
-1. Fetches the latest `Android_Arm64` revision.
-2. Downloads the official `chrome-android.zip` and extracts `ChromePublic.apk`.
-3. Reads the version from inside the APK and verifies its signing certificate.
-4. Creates a GitHub Release tagged with that version and attaches the APK.
+## What one Release means
 
-Release tags use the **real version number read from the APK** (e.g. `v1xx.0.xxxx.0`), not the revision or the date. This way Obtainium doesn't mistake the same version for a new one, so you don't get false update notifications.
+A public Release contains all six files. The workflow uploads them to a draft first and publishes only after every file is attached. If any download fails, no new Release appears; the next run tries again and keeps whatever already uploaded for that version.
 
-## Download and install
+The tag is the **versionName read from the Android APK** (for example `v161.0.8203.0`), not the revision or the date. [Obtainium](https://github.com/ImranR98/Obtainium) uses that tag, so the same APK version is not reported as a new update.
 
-1. Go to the [Releases](https://github.com/AcideFluorhydrique/chromium-snapshot/releases) page and download the latest `chromium-<version>-r<revision>-android-arm64.apk`.
-2. Install it on your Android device (you'll need to allow installing from unknown sources).
+Desktop filenames use `chrome/VERSION` at that snapshot's commit. The version number usually matches the tag. The revision often does not: each platform has its own `LAST_CHANGE`, so one Release commonly holds files a few revisions apart. The filename carries that file's version and revision.
 
-File name format:
+`LAST_CHANGE` moves only after Google has uploaded a finished archive. The file we mirror is the latest completed snapshot in that directory.
+
+## Download and run
+
+Open the [Releases](https://github.com/AcideFluorhydrique/chromium-snapshot/releases) page and take the file for your platform. Inside the desktop zips:
+
+| Platform | Run this |
+| --- | --- |
+| Linux x64 | `chrome-linux/chrome` |
+| macOS Intel and Apple Silicon | `chrome-mac/Chromium.app` |
+| Windows x64 and Arm64 | `chrome-win/chrome.exe` |
+
+Pick the macOS and Windows file that matches the machine: Intel or Apple Silicon, x64 or Arm64.
+
+### Android arm64
+
+Install `*-android-arm64.apk`. Android will ask you to allow installs from this source.
+
+The package name is `org.chromium.chrome`. It is signed with the public debug key that ships in the Chromium source tree:
 
 ```
-chromium-<version>-r<revision>-android-arm64.apk
+32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0
 ```
 
-### Auto-updates with Obtainium (recommended)
+That key is public, so anyone can sign an APK with it. A matching signature shows that this APK carries the same certificate as Chromium's official Android snapshots. It does not show who uploaded the file here. Compare it with the object in the official bucket if you want to check provenance yourself.
+
+Android refuses to install this APK over the Play Store build of Chrome or Chromium, or over any build signed with a different key. Uninstall that app first.
+
+Obtainium can track new Releases:
 
 1. In Obtainium, tap **Add App**.
 2. Paste this repository's URL: `https://github.com/AcideFluorhydrique/chromium-snapshot`
-3. Once added, new Releases are tracked automatically.
+3. Obtainium installs the `.apk` from later Releases. The desktop zips sit on the same Release and are left alone.
 
-## APK details
+### Linux, macOS, and Windows
 
-| Item | Value |
-| --- | --- |
-| Platform | Android arm64 (`Android_Arm64`) |
-| Package name | `org.chromium.chrome` |
-| Source | `chromium-browser-snapshots/Android_Arm64/<revision>` |
-| Signing key | The public debug key bundled in the Chromium source tree |
-| Certificate SHA-256 | `32a2fc74d731105859e5a85df16d95f102d85b22099b8064c5d8915c61dad1e0` |
-| Update frequency | Once a day (05:23 UTC); can also be triggered manually |
-| Retention | The 20 most recent Releases; older ones are deleted along with their tags |
+Unzip the archive and start the browser with the path in the table above.
+
+These desktop builds are unsigned. macOS Gatekeeper and Windows SmartScreen warn on first launch. On macOS, open `Chromium.app` from the context menu. On Windows, use the SmartScreen prompt's option to run the app anyway.
+
+Before upload, the workflow checks the zip's MD5 against the bucket object's `md5Hash`. A match means the uploaded zip is the object that was in Google's bucket at publish time.
 
 ## How it works
 
-The pipeline is defined in [`.github/workflows/publish_release.yaml`](.github/workflows/publish_release.yaml) and runs on GitHub Actions:
+The pipeline is [`.github/workflows/publish_release.yaml`](.github/workflows/publish_release.yaml). It runs daily at 05:23 UTC, and you can start it from **Actions → Publish Chromium snapshots → Run workflow**.
 
-- **Download latest snapshot**: reads `LAST_CHANGE` to get the newest revision (it must be purely numeric), downloads `chrome-android.zip`, and extracts `ChromePublic.apk`.
-- **Read version and verify signature**: uses `aapt2` from the Android build-tools to read `versionName`, and `apksigner` to get the signing certificate's SHA-256. If it doesn't match the expected public Chromium debug certificate, the run aborts and nothing is published.
-- **Publish release**: if a Release for `v<version>` already exists, it skips; otherwise it renames the APK and creates the Release.
-- **Remove old releases**: keeps only the most recent `KEEP` Releases (default 20).
+1. Read `Android_Arm64/LAST_CHANGE`, download `chrome-android.zip`, and extract `ChromePublic.apk`. `aapt2` reads `versionName`. `apksigner` reads the certificate SHA-256. A mismatch with the key above aborts the run, and nothing new is published.
+2. For Linux x64, macOS Intel, macOS Apple Silicon, Windows x64, and Windows Arm64, read that platform's `LAST_CHANGE`, download `chrome-linux.zip`, `chrome-mac.zip`, or `chrome-win.zip`, and compare its MD5 with the bucket. The asset name includes the version at that revision.
+3. Upload any missing file to a draft Release tagged `v<version>`. Publish the draft only when all six files are present.
+4. Keep the 20 newest published Releases and delete older ones, tags included. A draft from an older version that never collected all six files is deleted once a complete Release is published.
+
+No extra secrets are required. The workflow uses the built-in `github.token`.
 
 ## Things to know
 
-- **This is a trunk snapshot, not a stable release.** It changes every day and may be buggy, unstable, or have unfinished features. It isn't recommended as your only daily browser, and shouldn't be used for highly sensitive accounts.
-- **The signing key is public.** Because the build is signed with Chromium's public debug key, anyone can sign an APK with the same key. The signature only confirms that the APK matches the signature of Chromium's official snapshots; it doesn't prove who published it. If provenance matters to you, compare against the file in the official bucket yourself.
-- **It can't be installed over the Play Store version of Chrome/Chromium, or any build with a different signature.** Android will ask you to uninstall the existing app first.
-- This repository is **not affiliated with Google or the Chromium project**. It only republishes publicly available build artifacts.
-
-## Manual trigger
-
-Go to **Actions → Publish Chromium Android snapshot → Run workflow** to check for and publish the latest version immediately (`workflow_dispatch`).
+- **These are trunk snapshots, not a stable channel.** They change every day and can be buggy, unstable, or unfinished. They are a poor choice for your only browser, and a poor place to sign in to sensitive accounts.
+- **This repository is not affiliated with Google or the Chromium project.** It republishes publicly available build artifacts.
+- **Twenty Releases are kept.** Older Releases and their tags are deleted. A Release holds the APK plus about 1.5 GB of desktop zips.
 
 ## Forking
 
-After forking, just enable the workflow on the Actions tab. No extra secrets are needed (it uses the built-in `github.token`). To target another platform, change `PLATFORM` and the extracted file path in the workflow.
+After forking, enable the workflow on the Actions tab. The six platforms are the list in [`.github/workflows/publish_release.yaml`](.github/workflows/publish_release.yaml).

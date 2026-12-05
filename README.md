@@ -23,7 +23,7 @@ This repository checks those six directories once a day and publishes the latest
 
 A public Release contains all six files. The workflow uploads them to a draft first and publishes only after every file is attached. If any download fails, no new Release appears; the next run tries again and keeps whatever already uploaded for that version.
 
-The tag is the **versionName read from the Android APK** (for example `v161.0.8203.0`), not the revision or the date. [Obtainium](https://github.com/ImranR98/Obtainium) uses that tag, so the same APK version is not reported as a new update.
+Release tags use the **real version number read from the APK** (for example `v161.0.8203.0`), not the revision or the date. This way [Obtainium](https://github.com/ImranR98/Obtainium) doesn't mistake the same version for a new one, so you don't get false update notifications. Once a Release is published, later runs do not edit it.
 
 Desktop filenames use `chrome/VERSION` at that snapshot's commit. The version number usually matches the tag. The revision often does not: each platform has its own `LAST_CHANGE`, so one Release commonly holds files a few revisions apart. The filename carries that file's version and revision.
 
@@ -55,11 +55,12 @@ That key is public, so anyone can sign an APK with it. A matching signature show
 
 Android refuses to install this APK over the Play Store build of Chrome or Chromium, or over any build signed with a different key. Uninstall that app first.
 
-Obtainium can track new Releases:
+### Auto-updates with Obtainium (recommended)
 
 1. In Obtainium, tap **Add App**.
 2. Paste this repository's URL: `https://github.com/AcideFluorhydrique/chromium-snapshot`
-3. Obtainium installs the `.apk` from later Releases. The desktop zips sit on the same Release and are left alone.
+3. Set the release file filter to `android-arm64\.apk` so Obtainium installs the APK and ignores the desktop zips.
+4. Once added, new Releases are tracked automatically.
 
 ### Linux, macOS, and Windows
 

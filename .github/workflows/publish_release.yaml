@@ -181,18 +181,24 @@ jobs:
           do
             present "$suffix" || { echo "missing $suffix; leaving release unpublished"; exit 1; }
           done
-          refresh_notes
-          release_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/${tag}" --jq .id)
+          # /releases/tags/{tag} is 404 while the release is still a draft, so find it in the list.
+          # A published release is left untouched. Editing it again would look like a new Obtainium update.
+          release_id=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+            --jq "[.[] | select(.tag_name==\"${tag}\") | .id][0]")
+          [ -n "$release_id" ] && [ "$release_id" != "null" ] || { echo "cannot find release $tag"; exit 1; }
           if [ "$(gh api "repos/${GITHUB_REPOSITORY}/releases/${release_id}" --jq .draft)" = "true" ]; then
-            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" --input - <<<'{"draft":false}'
+            refresh_notes
+            gh api --method PATCH "repos/${GITHUB_REPOSITORY}/releases/${release_id}" --input - <<<'{"draft":false}' >/dev/null
+            # Drop drafts left by an older version that never collected all six files.
+            gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
+              --jq ".[] | select(.draft and .tag_name!=\"${tag}\") | .id" \
+              | while read -r old_id; do
+                  [ -n "$old_id" ] || continue
+                  gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${old_id}" >/dev/null
+                done
+          else
+            echo "$tag already published"
           fi
-          # Drop drafts left by an older version that never collected all six files.
-          gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.draft) | .tag_name' \
-            | while read -r old; do
-                [ -n "$old" ] || continue
-                [ "$old" = "$tag" ] && continue
-                gh release delete "$old" -R "$GITHUB_REPOSITORY" --cleanup-tag --yes
-              done
 
       - name: Remove old releases
         run: |

@@ -1,5 +1,14 @@
 # chromium-snapshot
 
+<p>
+  <a href="https://github.com/AcideFluorhydrique/chromium-snapshot/releases">
+    <img src="https://raw.githubusercontent.com/mmlado/GapSign/main/assets/badges/badge_github.png" alt="Get it on GitHub" height="70" />
+  </a>
+  <a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/AcideFluorhydrique/chromium-snapshot/releases">
+    <img src="https://raw.githubusercontent.com/mmlado/GapSign/main/assets/badges/badge_obtainium.png" alt="Get it on Obtainium" height="70" />
+  </a>
+</p>
+
 Every day, this repository republishes Google's official **Chromium trunk snapshots** as one GitHub Release. Each Release carries these six builds:
 
 | Platform | Bucket | Download |
@@ -57,10 +66,15 @@ Android refuses to install this APK over the Play Store build of Chrome or Chrom
 
 ### Auto-updates with Obtainium (recommended)
 
-1. In Obtainium, tap **Add App**.
-2. Paste this repository's URL: `https://github.com/AcideFluorhydrique/chromium-snapshot`
-3. Set the release file filter to `android-arm64\.apk` so Obtainium installs the APK and ignores the desktop zips.
-4. Once added, new Releases are tracked automatically.
+Each Release contains one APK, so Obtainium does not need a file-name filter. The desktop files are zips and are left alone.
+
+Tap the Obtainium badge above, or in Obtainium tap **Add App** and paste:
+
+```
+https://github.com/AcideFluorhydrique/chromium-snapshot/releases
+```
+
+New Releases are tracked automatically. The tag is the APK version, so the same version is not reported as a new update.
 
 ### Linux, macOS, and Windows
 

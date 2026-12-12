@@ -64,7 +64,17 @@ That key is public, so anyone can sign an APK with it. A matching signature show
 
 Android refuses to install this APK over the Play Store build of Chrome or Chromium, or over any build signed with a different key. Uninstall that app first.
 
-### Auto-updates with Obtainium (recommended)
+### Linux, macOS, and Windows
+
+Unzip the archive and start the browser with the path in the table above. Keep the whole extracted folder. The program will not start if you move only `chrome` or `chrome.exe`.
+
+These desktop builds are unsigned. macOS Gatekeeper and Windows SmartScreen warn on first launch. On macOS, open `Chromium.app` from the context menu, or drag that app out of `chrome-mac` into Applications. On Windows, use the SmartScreen prompt's option to run the app anyway.
+
+## Updates
+
+None of these builds checks this repository by itself. A newer snapshot appears only as a new GitHub Release.
+
+### Android: Obtainium
 
 Each Release contains one APK, so Obtainium does not need a file-name filter. The desktop files are zips and are left alone.
 
@@ -78,11 +88,28 @@ New Releases are tracked automatically. The tag is the APK version, so the same 
 
 ### Linux, macOS, and Windows
 
-Unzip the archive and start the browser with the path in the table above.
+Replace the previous folder with the new zip. On macOS, replace `Chromium.app`.
 
-These desktop builds are unsigned. macOS Gatekeeper and Windows SmartScreen warn on first launch. On macOS, open `Chromium.app` from the context menu. On Windows, use the SmartScreen prompt's option to run the app anyway.
+Two other kinds of tool can download that zip for you.
 
-Before upload, the workflow checks the zip's MD5 against the bucket object's `md5Hash`. A match means the uploaded zip is the object that was in Google's bucket at publish time.
+**Apps that read GitHub Releases directly.** These can track this repository today. Point one of them at `https://github.com/AcideFluorhydrique/chromium-snapshot` and select the asset for that machine: `linux-x64.zip`, `mac-x64.zip`, `mac-arm64.zip`, `win-x64.zip`, or `win-arm64.zip`. The revision in the filename changes from release to release, so match that suffix instead of the whole filename.
+
+- [Obtainit](https://github.com/Shantil-K/Obtainit): Windows and Linux. It can unpack the zip into a folder and check for new Releases in the background.
+- [git-updater](https://github.com/TeeJS/git-updater) and [Updainium](https://github.com/livrasand/Updainium): Windows, macOS, and Linux.
+
+**Homebrew and winget.** Either one can download a file attached to a GitHub Release, but neither watches a repository by itself. Each needs its own package manifest: a Homebrew cask or formula, or a winget manifest. That manifest stores the version and which file to download. `brew update` only refreshes those manifests. `brew upgrade` and `winget upgrade` install a new build only after the manifest's version changes. This repository does not publish a Homebrew tap or a winget package, so those commands do not see these snapshots.
+
+When a manifest exists, the commands are:
+
+```bash
+brew update && brew upgrade
+```
+
+```text
+winget upgrade
+```
+
+winget is Windows only. On macOS the package would be a cask; on Linux, a Homebrew formula. These builds are unsigned, and the official Homebrew cask list rejects apps that fail Gatekeeper. A custom tap can still install them with `--no-quarantine`. A manifest cannot build the download URL from the version alone, because the revision in the filename is different every time. It has to pick the asset by its suffix.
 
 ## How it works
 

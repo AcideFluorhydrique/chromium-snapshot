@@ -26,7 +26,7 @@ Every day, this repository republishes Google's official **Chromium trunk snapsh
 
 Official snapshots live in the `chromium-browser-snapshots` bucket. A build is addressed by a revision number, the bucket sends no "new version" notice, and the latest file for each platform sits in its own directory.
 
-This repository checks those six directories once a day and publishes the latest finished snapshot of each as a single GitHub Release.
+This repository checks those six directories once a day. When the Android APK `versionName` is new, it publishes the latest finished snapshot of each platform as a single GitHub Release.
 
 ## What one Release means
 
@@ -72,7 +72,7 @@ These desktop builds are unsigned. macOS Gatekeeper and Windows SmartScreen warn
 
 ## Updates
 
-None of these builds checks this repository by itself. A newer snapshot appears only as a new GitHub Release.
+None of these builds checks this repository by itself. A newer snapshot appears only as a new GitHub Release. A new Release is published when the Android APK `versionName` changes. The desktop files on that Release are the latest snapshots available at publish time.
 
 ### Android: Obtainium
 
@@ -92,10 +92,11 @@ Replace the previous folder with the new zip. On macOS, replace `Chromium.app`.
 
 Two other kinds of tool can download that zip for you.
 
-**Apps that read GitHub Releases directly.** These can track this repository today. Point one of them at `https://github.com/AcideFluorhydrique/chromium-snapshot` and select the asset for that machine: `linux-x64.zip`, `mac-x64.zip`, `mac-arm64.zip`, `win-x64.zip`, or `win-arm64.zip`. The revision in the filename changes from release to release, so match that suffix instead of the whole filename.
+**Apps that read GitHub Releases directly.** Point one of them at `https://github.com/AcideFluorhydrique/chromium-snapshot` and select the asset for that machine: `linux-x64.zip`, `mac-x64.zip`, `mac-arm64.zip`, `win-x64.zip`, or `win-arm64.zip`. The revision in the filename changes from release to release, so match that suffix instead of the whole filename. After a download, keep the whole extracted folder together. On macOS, Gatekeeper still applies to the unsigned `Chromium.app`.
 
-- [Obtainit](https://github.com/Shantil-K/Obtainit): Windows and Linux. It can unpack the zip into a folder and check for new Releases in the background.
-- [git-updater](https://github.com/TeeJS/git-updater) and [Updainium](https://github.com/livrasand/Updainium): Windows, macOS, and Linux.
+- [Obtainit](https://github.com/Shantil-K/Obtainit): Windows and Linux. Current builds are x64. It can unpack the zip into a folder and check for new Releases in the background.
+- [git-updater](https://github.com/TeeJS/git-updater): Windows, Linux, and macOS on Apple Silicon. It can replace a portable folder.
+- [Updainium](https://github.com/livrasand/Updainium): Windows, macOS, and Linux, including Intel Macs. It notifies you of a new Release and downloads the file after you confirm. Unpack the zip and replace the previous folder yourself. On macOS, replace `Chromium.app`.
 
 **Homebrew and winget.** Either one can download a file attached to a GitHub Release, but neither watches a repository by itself. Each needs its own package manifest: a Homebrew cask or formula, or a winget manifest. That manifest stores the version and which file to download. `brew update` only refreshes those manifests. `brew upgrade` and `winget upgrade` install a new build only after the manifest's version changes. This repository does not publish a Homebrew tap or a winget package, so those commands do not see these snapshots.
 
@@ -109,11 +110,11 @@ brew update && brew upgrade
 winget upgrade
 ```
 
-winget is Windows only. On macOS the package would be a cask; on Linux, a Homebrew formula. These builds are unsigned, and the official Homebrew cask list rejects apps that fail Gatekeeper. A custom tap can still install them with `--no-quarantine`. A manifest cannot build the download URL from the version alone, because the revision in the filename is different every time. It has to pick the asset by its suffix.
+winget is Windows only. On macOS the package would be a cask; on Linux, a Homebrew formula. These builds are unsigned, and the official Homebrew cask list disables apps that fail Gatekeeper. A custom tap can still download the zip. Homebrew leaves the quarantine flag in place, so the first launch needs the same Gatekeeper approval as a manual install. A manifest cannot build the download URL from the version alone, because the revision in the filename is different every time. It has to pick the asset by its suffix.
 
 ## How it works
 
-The pipeline is [`.github/workflows/publish_release.yaml`](.github/workflows/publish_release.yaml). It runs daily at 05:23 UTC, and you can start it from **Actions → Publish Chromium snapshots → Run workflow**.
+The pipeline is [`.github/workflows/publish_release.yaml`](.github/workflows/publish_release.yaml). It is scheduled for 05:23 UTC each day. GitHub often starts that job later. You can also start it from **Actions → Publish Chromium snapshots → Run workflow**.
 
 1. Read `Android_Arm64/LAST_CHANGE`, download `chrome-android.zip`, and extract `ChromePublic.apk`. `aapt2` reads `versionName`. `apksigner` reads the certificate SHA-256. A mismatch with the key above aborts the run, and nothing new is published.
 2. For Linux x64, macOS Intel, macOS Apple Silicon, Windows x64, and Windows Arm64, read that platform's `LAST_CHANGE`, download `chrome-linux.zip`, `chrome-mac.zip`, or `chrome-win.zip`, and compare its MD5 with the bucket. The asset name includes the version at that revision.
